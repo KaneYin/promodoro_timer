@@ -8,8 +8,8 @@ import { statsFixture } from "./chart-fixture.js";
 import { rhythmFixture } from "./personality-fixture.js";
 import { descendants } from "./dom.js";
 
-async function boot({usersAvailable=true, idleDetector=null}={}) {
-  const events={},intervals=[],alerts=[],posted=[],chartRequests=[],leaderboardRequests=[];
+async function boot({usersAvailable=true, idleDetector=null, timerRecord={version:0,state:null}}={}) {
+  const events={},intervals=[],alerts=[],posted=[],chartRequests=[],leaderboardRequests=[],timerPuts=[];
   const originalNow=Date.now;
   let now=originalNow();
   Date.now=()=>now;
@@ -26,6 +26,14 @@ async function boot({usersAvailable=true, idleDetector=null}={}) {
   globalThis.setInterval=(fn,ms)=>{intervals.push({fn,ms});};
   let online=true,userCalls=0;
   globalThis.fetch=async (url,options)=>{
+    if(url.pathname.startsWith("/api/timer-state")){
+      if(options?.method==="PUT"){
+        const body=JSON.parse(options.body);timerPuts.push(body);
+        if(body.base_version!==timerRecord.version)return {ok:false,status:409,statusText:"Conflict",json:async()=>({detail:"conflict",code:"timer_state_conflict"})};
+        timerRecord={version:timerRecord.version+1,state:body.state};
+      }
+      return {ok:true,json:async()=>({user_id:1,version:timerRecord.version,state:timerRecord.state,server_time_ms:Date.now()})};
+    }
     if(options?.method==="POST"&&url.pathname==="/api/focus-sessions"){
       posted.push(JSON.parse(options.body));
       return {ok:true,json:async()=>({saved:true})};
@@ -49,7 +57,7 @@ async function boot({usersAvailable=true, idleDetector=null}={}) {
   await import(`../../app/static/js/app.js?test=${Math.random()}`);
   const settle=async()=>{for(let i=0;i<6;i++)await new Promise(resolve=>setTimeout(resolve,0));};
   await settle();
-  return {node,document,events,intervals,alerts,posted,chartRequests,leaderboardRequests,settle,advance:ms=>{now+=ms;},get userCalls(){return userCalls;},setOnline:v=>{online=v;},setUsers:v=>{usersAvailable=v;},cleanup:()=>{if(idleDetector) delete globalThis.IdleDetector;globalThis.setInterval=originalInterval;Date.now=originalNow;}};
+  return {node,document,events,intervals,alerts,posted,chartRequests,leaderboardRequests,timerPuts,settle,advance:ms=>{now+=ms;},get userCalls(){return userCalls;},setOnline:v=>{online=v;},setUsers:v=>{usersAvailable=v;},cleanup:()=>{if(idleDetector) delete globalThis.IdleDetector;globalThis.setInterval=originalInterval;Date.now=originalNow;}};
 }
 
 test("chart date and both sets of period controls update leaderboard personalities together",async()=>{
@@ -286,4 +294,25 @@ test("count-up screen lock pauses timer with explanatory hint, and unlock auto-r
   } finally {
     app.cleanup();
   }
+});
+
+test("a session started on another device shows up on load, and Pause here is shared",async()=>{
+  const startedAt=Date.now()-5*60000;
+  const app=await boot({timerRecord:{version:3,state:{state:"FOCUSING",mode:"pomodoro",userId:1,
+    sessionId:"6f1d2b2e-8d41-4c8e-9c0a-1f7d2f0b9a11",startedAtMs:startedAt,targetMs:25*60000,accumulatedMs:0,
+    segmentStartMs:startedAt,completedAtMs:null,pausedByLock:false,activeSegments:[],controllerId:"the-mac"}}});
+  try{
+    assert.equal(app.node("phase").textContent,"Focus");
+    assert.equal(app.node("clock").textContent,"20:00");
+    assert.equal(app.node("user-select").disabled,true);
+    app.node("btn-primary").events.click();
+    for(let i=0;i<4;i++)await app.settle();
+    assert.equal(app.node("phase").textContent,"Paused");
+    const put=app.timerPuts.at(-1);
+    assert.equal(put.base_version,3);
+    assert.equal(put.state.state,"PAUSED");
+    assert.equal(put.state.sessionId,"6f1d2b2e-8d41-4c8e-9c0a-1f7d2f0b9a11");
+    assert.notEqual(put.state.controllerId,"the-mac");     // this browser now controls the session
+    assert.equal("lastRunningAtMs" in put.state,false);
+  }finally{app.cleanup();}
 });

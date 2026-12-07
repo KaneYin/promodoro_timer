@@ -5,6 +5,10 @@
 //  - Persist active segments and the last live checkpoint across reloads.
 //  - Finishing a focus phase hands the session to `persistCompletedSession` BEFORE the new state
 //    is saved. A crash in between only replays the same session id, which the server de-duplicates.
+//  - Shared across devices (docs/frontend-backend.md, "Shared timer"): `sharedState()` /
+//    `applyShared()` exchange the timestamp fields with other browsers. The browser that performed
+//    the last user action is the controller: only it auto-pauses (missed time, screen lock) and
+//    saves the completed session, so mirrors can never pause or double-save someone's session.
 
 import { toUtcIso, uuid } from "./util.js";
 
@@ -38,7 +42,16 @@ const idleState = (mode = Mode.POMODORO) => ({
   completedAtMs: null, // freezes a manual stop's timestamp before any network retry
   pausedByLock: false,
   activeSegments: [], // closed [startMs, endMs] pairs; null for an upgraded legacy session
+  controllerId: null, // browser that performed the last user action (shared timer)
+  pendingCompletion: null, // local only: a completion this mirror saw but did not save (see #takeControl)
 });
+
+// Fields exchanged with other browsers. lastRunningAtMs stays local: it describes
+// whether *this* page was running, not whether the user was focusing.
+export const SHARED_FIELDS = Object.freeze([
+  "state", "mode", "userId", "sessionId", "startedAtMs", "targetMs", "accumulatedMs",
+  "segmentStartMs", "completedAtMs", "pausedByLock", "activeSegments", "controllerId",
+]);
 
 export class PomodoroTimer {
   /**
@@ -50,9 +63,11 @@ export class PomodoroTimer {
    * @param {(session: object) => void} opts.persistCompletedSession
    *        Must durably store the session synchronously (it is the local outbox write).
    * @param {boolean} [opts.autoAdvance]           false when boot reconciliation needs a cross-tab lock
+   * @param {string|null} [opts.deviceId]          this browser's id for the shared timer; null = standalone
    */
-  constructor({ storage, now = () => Date.now(), focusMs = DEFAULT_FOCUS_MS, breakMs = DEFAULT_BREAK_MS, persistCompletedSession, autoAdvance = true }) {
+  constructor({ storage, now = () => Date.now(), focusMs = DEFAULT_FOCUS_MS, breakMs = DEFAULT_BREAK_MS, persistCompletedSession, autoAdvance = true, deviceId = null }) {
     this.storage = storage;
+    this.deviceId = deviceId;
     this.now = now;
     this.focusMs = focusMs;
     this.breakMs = breakMs;
@@ -74,6 +89,7 @@ export class PomodoroTimer {
   /** IDLE -> FOCUSING. The session belongs to `userId` even if the selector changes later. */
   start(userId) {
     if (this.data.state !== State.IDLE) return;
+    this.#takeControl();
     const t = this.now();
     this.data = {
       state: State.FOCUSING,
@@ -88,13 +104,15 @@ export class PomodoroTimer {
       completedAtMs: null,
       pausedByLock: false,
       activeSegments: [],
+      controllerId: this.deviceId,
     };
     this.#commit();
   }
 
   setMode(mode) {
     if (this.data.state !== State.IDLE || !Object.values(Mode).includes(mode)) return;
-    this.data = idleState(mode);
+    this.#takeControl();
+    this.data = { ...idleState(mode), controllerId: this.deviceId };
     this.#commit();
   }
 
@@ -108,7 +126,8 @@ export class PomodoroTimer {
     const stoppedAtMs = this.now();
     const elapsed = Math.min(this.elapsedMs(stoppedAtMs), COUNTUP_MAX_MS);
     if (elapsed < 1000) return;
-    this.data = { ...this.data, activeSegments: this.#closedSegments(stoppedAtMs), state: State.COMPLETED, accumulatedMs: elapsed, segmentStartMs: null, completedAtMs: stoppedAtMs, pausedByLock: false };
+    this.#takeControl();
+    this.data = { ...this.data, activeSegments: this.#closedSegments(stoppedAtMs), state: State.COMPLETED, accumulatedMs: elapsed, segmentStartMs: null, completedAtMs: stoppedAtMs, pausedByLock: false, controllerId: this.deviceId };
     this.#commit({ silent: true });
     this.#advance();
   }
@@ -116,6 +135,9 @@ export class PomodoroTimer {
   /** FOCUSING -> PAUSED. */
   pause({ byLock = false } = {}) {
     if (this.#advance() || this.data.state !== State.FOCUSING) return;
+    // Another device's screen lock must not pause a session someone is running elsewhere.
+    if (byLock && !this.isController()) return;
+    if (!byLock) this.#takeControl();
     this.#pauseAt(this.now(), Boolean(byLock));
   }
 
@@ -127,7 +149,8 @@ export class PomodoroTimer {
   /** PAUSED -> FOCUSING. Re-anchors the clock at "now". */
   resume({ byUnlock = false } = {}) {
     if (this.data.state !== State.PAUSED) return;
-    if (byUnlock && !this.data.pausedByLock) return;
+    if (byUnlock && (!this.data.pausedByLock || !this.isController())) return;
+    if (!byUnlock) this.#takeControl();
     this.data.segmentStartMs = this.now();
     this.data.lastRunningAtMs = this.data.segmentStartMs;
     this.data.state = State.FOCUSING;
@@ -143,8 +166,33 @@ export class PomodoroTimer {
   /** Abandon the current focus session or skip the break. Never produces a session. */
   reset() {
     if ([State.IDLE, State.COMPLETED].includes(this.data.state)) return;
-    this.data = idleState(this.data.mode);
+    this.#takeControl();
+    this.data = { ...idleState(this.data.mode), controllerId: this.deviceId };
     this.#commit();
+  }
+
+  /** True when this browser may auto-pause and save the current session. */
+  isController() {
+    return this.deviceId === null || this.data.controllerId === null || this.data.controllerId === this.deviceId;
+  }
+
+  /** The fields other browsers need to show and continue this timer. */
+  sharedState() {
+    return Object.fromEntries(SHARED_FIELDS.map((key) => [key, this.data[key] ?? null]));
+  }
+
+  /**
+   * Adopt a timer state written by another browser. The local running checkpoint
+   * restarts now, so time before this page saw the state is not treated as missed.
+   */
+  applyShared(shared) {
+    if (!shared || !Object.values(State).includes(shared.state) || !Object.values(Mode).includes(shared.mode)) return;
+    const picked = Object.fromEntries(SHARED_FIELDS.filter((key) => key in shared).map((key) => [key, shared[key]]));
+    this.data = { ...idleState(shared.mode), ...picked, pausedByLock: Boolean(shared.pausedByLock),
+      lastRunningAtMs: shared.state === State.FOCUSING ? this.now() : null };
+    this.#commit({ silent: true });
+    this.#advance();
+    this.#emit("change");
   }
 
   /** Re-evaluate against the clock. Call on a timer, on tab visibility change, and on load. */
@@ -190,6 +238,22 @@ export class PomodoroTimer {
 
   // --- Internals ----------------------------------------------------------
 
+  /**
+   * A user action makes this browser the controller. If this browser saw a session
+   * complete while it was only mirroring, save it now: the old controller may never run
+   * again (e.g. a throttled background tab that adopts our next state). The payload is
+   * derived from shared fields only, so a copy the old controller also saved is
+   * identical and the server de-duplicates it.
+   */
+  #takeControl() {
+    const pending = this.data.pendingCompletion;
+    if (pending) {
+      this.persistCompletedSession(pending);
+      this.data.pendingCompletion = null;
+    }
+    this.data.controllerId = this.deviceId;
+  }
+
   #pauseAt(endMs, byLock) {
     this.data.activeSegments = this.#closedSegments(endMs);
     this.data.accumulatedMs = this.elapsedMs(endMs);
@@ -223,8 +287,14 @@ export class PomodoroTimer {
       const now = this.now();
       if (d.state === State.FOCUSING && d.lastRunningAtMs !== null
           && (now - d.lastRunningAtMs >= INTERRUPTION_GAP_MS || now < d.lastRunningAtMs)) {
-        this.#pauseAt(d.lastRunningAtMs, false);
-        return true;
+        // Only the controlling browser's suspension means focus went unobserved. A mirror
+        // (e.g. a wall tablet that slept) just restarts its own checkpoint.
+        if (this.isController()) {
+          this.#pauseAt(d.lastRunningAtMs, false);
+          return true;
+        }
+        d.lastRunningAtMs = now;
+        this.#commit({ silent: true });
       }
       if (this.elapsedMs(now) < d.targetMs) {
         if (d.state === State.FOCUSING
@@ -242,7 +312,7 @@ export class PomodoroTimer {
         const seconds = Math.round(d.targetMs / 1000);
         this.#completeFocus(endedAtMs, seconds);
       } else if (d.state === State.BREAK) {
-        this.data = idleState(d.mode);
+        this.data = { ...idleState(d.mode), controllerId: d.controllerId };
         this.#commit({ silent: true });
         this.#emit("break-completed", { id: d.sessionId ?? String(d.startedAtMs), completedAtMs: endedAtMs });
       } else {
@@ -265,13 +335,16 @@ export class PomodoroTimer {
     if (segments !== null) session.active_segments = segments.map(([start, end]) => ({
       started_at_utc: new Date(start).toISOString(), ended_at_utc: new Date(end).toISOString(),
     }));
-    this.persistCompletedSession(session);
-    this.data = d.mode === Mode.COUNTUP ? idleState(d.mode) : {
+    // The controller owns the outbox write; mirrors only follow the phase change.
+    const recorded = this.isController();
+    if (recorded) this.persistCompletedSession(session);
+    this.data = d.mode === Mode.COUNTUP ? { ...idleState(d.mode), controllerId: d.controllerId } : {
       ...idleState(d.mode), state: State.BREAK, userId: d.userId, sessionId: d.sessionId,
-      startedAtMs: endedAtMs, targetMs: this.breakMs, segmentStartMs: endedAtMs,
+      startedAtMs: endedAtMs, targetMs: this.breakMs, segmentStartMs: endedAtMs, controllerId: d.controllerId,
     };
+    if (!recorded) this.data.pendingCompletion = session; // dropped when another device's state arrives
     this.#commit({ silent: true });
-    this.#emit("focus-completed", session);
+    this.#emit("focus-completed", session, { recorded });
   }
 
   #commit({ silent = false } = {}) {
@@ -295,8 +368,8 @@ export class PomodoroTimer {
     }
   }
 
-  #emit(event, payload) {
+  #emit(event, payload, extra) {
     const arg = event === "change" ? this.snapshot() : payload;
-    for (const fn of this.listeners[event]) fn(arg);
+    for (const fn of this.listeners[event]) fn(arg, extra);
   }
 }

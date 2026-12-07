@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app import config, database
 from app.errors import AppError
-from app.routers import focus, focus_stats, health, leaderboard, screen_time, users
+from app.routers import focus, focus_stats, health, leaderboard, screen_time, timer_state, users
 
 
 @asynccontextmanager
@@ -45,7 +45,7 @@ async def handle_database_error(_: Request, exc: sqlite3.Error):
     )
 
 
-for module in (health, users, focus, focus_stats, screen_time, leaderboard):
+for module in (health, users, focus, focus_stats, screen_time, leaderboard, timer_state):
     app.include_router(module.router)
 
 

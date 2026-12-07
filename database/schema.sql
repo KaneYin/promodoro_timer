@@ -50,3 +50,13 @@ CREATE TABLE IF NOT EXISTS screen_usage_daily (
     FOREIGN KEY (device_id) REFERENCES devices(id),
     CHECK (active_seconds >= 0)
 );
+
+-- Live timer shared by all of a user's browsers (one row per user). The client
+-- sends base_version; a write based on an older version is rejected (409) so a
+-- device can never silently overwrite a newer Start/Pause from another device.
+CREATE TABLE IF NOT EXISTS timer_states (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id),
+    version INTEGER NOT NULL CHECK (version > 0),
+    state_json TEXT NOT NULL,
+    updated_at_utc TEXT NOT NULL
+);

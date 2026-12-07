@@ -47,8 +47,9 @@ It is for study partners, remote coworkers, couples or friends who want a shared
 - **Calm focus view:** the green single-column design is preserved. Start hides statistics, the chart and leaderboards; Pause keeps this focused view. During a break or after returning to idle, the secondary content returns.
 
 - **Pomodoro timer:** persistent 25-minute focus / 5-minute break timer with pause/resume, reset and recovery from browser suspension.
-- **Count-up mode:** Stop & save records actual whole seconds as one session and automatically stops and saves at 2 hours. Modes cannot run simultaneously in the same browser origin.
-- **Active intervals:** both modes close a segment on **Pause** or a detected screen lock and open a new one on resume. When execution stops for 75 seconds or more, the timer pauses at the last saved checkpoint. After reopening or waking, press **Resume** to continue. Screen-lock detection relies on browser permission and support. Shorter suspensions may go undetected.
+- **Count-up mode:** Stop & save records actual whole seconds as one session and automatically stops and saves at 2 hours. Only one mode runs at a time for each user.
+- **Shared across devices:** each user's timer is shared by all of their browsers through the server. Press **Start** on your Mac and a tablet showing the same user follows within about two seconds; **Pause**, **Resume**, **Reset** or **Stop & save** on either device updates the other. Every browser counts against the server's clock, and the completed session is saved once, by the device you last pressed a button on.
+- **Active intervals:** both modes close a segment on **Pause** or a detected screen lock and open a new one on resume. When execution stops for 75 seconds or more, the timer pauses at the last saved checkpoint. After reopening or waking, press **Resume** to continue. Screen-lock detection relies on browser permission and support. Shorter suspensions may go undetected. With several devices, only the device you last pressed a button on (the controller) pauses for its own suspension or screen lock; a second screen that sleeps or locks does not pause your session.
 - **Silent notifications:** opt-in browser notifications for focus/break completion. Use **Enable silent notifications** and allow the browser prompt. Unsupported browsers keep an in-page completion message. No audio is played.
 
 ### Stats and leaderboards
@@ -74,6 +75,12 @@ The screenshots below show the real frontend with **sample data**, not live pers
 Press **Start**: the surrounding content fades out, leaving the timer and session controls. The existing green theme, quiet header, dark mode and reduced-motion preference are retained.
 
 <img src="docs/images/focusing.png" alt="Active Pomodoro session in the green focus view, with statistics and leaderboards hidden" width="650" />
+
+### Continue a session on another device
+
+Select the same user in both browsers. Press **Start** in one browser, then **Pause** or **Resume** in the other. This sample shows how the second browser displays the completed focus and the start of the break.
+
+<img src="docs/images/shared-timer.png" alt="Example Pomodoro in the second browser showing the Break timer and a notice that the controlling device recorded the focus session" width="560" />
 
 ### Pick a day, week or month
 
@@ -187,7 +194,7 @@ Use the second seeded UUID on the second Mac and the server's Tailscale HTTPS UR
 
 Server variables: `FOCUS_DB_PATH`, `FOCUS_BACKUP_DIR`, `FOCUS_BACKUP_KEEP` (14), `FOCUS_MIN_TARGET_SECONDS` (60), `FOCUS_MAX_TARGET_SECONDS` (14400), `CLOCK_SKEW_TOLERANCE_SECONDS` (300), `SCREEN_STALE_AFTER_SECONDS` (1200). All paths default under `data/`, which is ignored by Git. Agent variables and defaults are listed in `agent/config.py`.
 
-The server binds to `127.0.0.1`; use Tailscale Serve for tailnet access. Never use Funnel. There is no authentication: either trusted user can select or submit data as the other. Timer state is local to a browser origin; clearing browser data loses unsynced sessions. An already loaded page works offline, but a fresh offline page load is not guaranteed. This app measures ActivityWatch non-AFK foreground time, not Apple's Screen Time or verified human attention.
+The server binds to `127.0.0.1`; use Tailscale Serve for tailnet access. Never use Funnel. There is no authentication: either trusted user can select or submit data as the other. The server shares timer state per user. Each browser keeps its unsynced changes and completed sessions locally, so clearing browser data can lose them. An already loaded page works offline, but a fresh offline page load is not guaranteed. This app measures ActivityWatch non-AFK foreground time, not Apple's Screen Time or verified human attention.
 
 ## Checks
 
@@ -213,6 +220,9 @@ No. The Pomodoro timer, count-up mode, focus chart, focus personality and Focus 
 
 **Is the screen time the same as Apple Screen Time?**
 No. It measures ActivityWatch foreground-window time while you are not AFK. Incomplete, stale or missing days are shown but never ranked.
+
+**Can I start on one device and finish on another?**
+Yes. All browsers of the same user follow one shared timer, so you can start on the Mac and pause, reset or stop on a tablet (or the other way round). The device you last pressed a button on saves the completed session. Refresh pages that were open before an update so they load the shared-timer code.
 
 **Does it work offline?**
 An already loaded page keeps timing offline, and completed sessions wait in a browser outbox until the server is reachable again. A fresh page load while offline is not guaranteed.

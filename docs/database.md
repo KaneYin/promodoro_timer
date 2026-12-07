@@ -13,6 +13,7 @@ erDiagram
     users ||--o| devices : "has one (MVP)"
     users ||--o{ focus_sessions : completes
     devices ||--o{ screen_usage_daily : reports
+    users ||--o| timer_states : "shares one live timer"
 
     users {
         INTEGER id PK
@@ -39,6 +40,12 @@ erDiagram
         INTEGER active_seconds
         TEXT collected_at_utc
         TEXT synced_at_utc
+    }
+    timer_states {
+        INTEGER user_id PK,FK
+        INTEGER version "optimistic concurrency"
+        TEXT state_json "shared timer fields"
+        TEXT updated_at_utc
     }
 ```
 
@@ -73,6 +80,18 @@ One row per completed Pomodoro or stopped/capped count-up session. Discarded ses
 | `mode` | `pomodoro` by default, or `countup`. Count-up duration may be less than its target. |
 
 Index `idx_focus_sessions_user_completed (user_id, completed_at_utc)` supports history queries and completion counts.
+
+### timer_states
+The live timer shared by all of a user's browsers. One row per user, replaced on every change. It is not history: completed sessions live in `focus_sessions`.
+
+| Column | Notes |
+|---|---|
+| `user_id` | PK, references `users`. |
+| `version` | Starts at 1, +1 per write. A write must name the current version (`base_version`), otherwise `409`. |
+| `state_json` | Shared timer fields as JSON (phase, mode, session id, timestamps in epoch ms, active segments, controlling browser id). |
+| `updated_at_utc` | Last write, whole-second UTC. |
+
+Created by `init_db` on startup (`CREATE TABLE IF NOT EXISTS`), so existing databases gain it without migration. Deleting a row only resets the shared timer; browsers keep their local copy and recreate the row on their next change.
 
 ### screen_usage_daily
 One row per (device, local day). The value is a **cumulative snapshot** and is overwritten, never added to.

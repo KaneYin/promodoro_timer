@@ -7,13 +7,16 @@ import {
   getFocusSessions,
   getHealth,
   getLeaderboard,
+  getTimerState,
   getUsers,
   loadPending,
   loadRejected,
+  putTimerState,
 } from "./api.js";
 import { createLeaderboard } from "./leaderboard.js";
 import { createFocusChart } from "./focus-chart.js";
 import { PomodoroTimer, State, Mode } from "./timer.js";
+import { TimerSync, deviceIdFor } from "./timer-sync.js";
 import { SilentNotifications } from "./notifications.js";
 import { ScreenLockDetector } from "./screen-lock.js";
 import { LEADERBOARD_TZ, el, formatClock, formatDuration, timeAgo, todayInTimezone } from "./util.js";
@@ -21,6 +24,8 @@ import { LEADERBOARD_TZ, el, formatClock, formatDuration, timeAgo, todayInTimezo
 const USER_KEY = "focusTracker.userId";
 const REFRESH_MS = 60_000;
 const HEALTH_MS = 30_000;
+const TIMER_PULL_MS = 2_000; // how quickly another device's Start/Pause shows up here
+const PRE_ACTION_PULL_MS = 1_500; // never let a slow network block a button press
 const RING_LENGTH = 2 * Math.PI * 54; // circle r=54 in index.html
 
 const $ = (id) => document.getElementById(id);
@@ -58,19 +63,43 @@ const secondsParam = (name) => {
 const app = { users: [], userId: null, usersLoaded: false, statsSeq: 0, storageError: "" };
 const notifications = new SilentNotifications({ storage: localStorage, onChange: renderNotificationControls });
 const screenLock = new ScreenLockDetector({
-  onLock: () => runTimer(() => timer.pauseByScreenLock()),
-  onUnlock: () => runTimer(() => timer.resumeByScreenUnlock()),
+  onLock: () => act(() => timer.pauseByScreenLock()),
+  onUnlock: () => act(() => timer.resumeByScreenUnlock()),
 });
 
 // --- Timer -------------------------------------------------------------------
 
+// Shared timer: every browser of a user follows one server-side timer (docs/frontend-backend.md).
+// The clock offset makes all browsers count against the server's clock.
+let clockOffsetMs = 0;
 const timer = new PomodoroTimer({
   storage: localStorage,
+  now: () => Date.now() + clockOffsetMs,
   focusMs: secondsParam("focus"),
   breakMs: secondsParam("break"),
-  persistCompletedSession: enqueueSession,
+  persistCompletedSession: enqueueSession, // the timer only calls this on the controlling browser
   autoAdvance: false, // reconcile on boot under the same cross-tab lock as controls
+  deviceId: deviceIdFor(localStorage),
 });
+
+const rememberedUser = () => Number(localStorage.getItem(USER_KEY)) || null;
+const sync = new TimerSync({
+  timer,
+  storage: localStorage,
+  getUserId: () => timer.snapshot().userId ?? app.userId ?? rememberedUser(),
+  fetchState: getTimerState,
+  saveState: putTimerState,
+  runLocked: (fn) => runTimer(fn),
+  onOffset: (ms) => { clockOffsetMs = ms; },
+});
+const within = (promise, ms) => Promise.race([promise, new Promise((resolve) => setTimeout(resolve, ms))]);
+
+/** A user action: catch up with other devices first, act, then share the result. */
+async function act(action) {
+  await within(sync.pull().catch(() => {}), PRE_ACTION_PULL_MS);
+  await runTimer(action);
+  await sync.pushIfChanged();
+}
 
 const PHASE_LABEL = {
   [State.IDLE]: "Ready",
@@ -142,17 +171,17 @@ ui.primary.addEventListener("click", () => {
     if (app.userId === null) return alert("Select a user first.");
     ui.timerMessage.hidden = true;
     void screenLock.start();
-    runTimer(() => timer.start(app.userId));
-  } else if (action === "pause") runTimer(() => timer.pause());
-  else if (action === "resume") runTimer(() => timer.resume());
+    act(() => timer.start(app.userId));
+  } else if (action === "pause") act(() => timer.pause());
+  else if (action === "resume") act(() => timer.resume());
 });
 
-ui.stop.addEventListener("click", () => runTimer(() => timer.stop()));
+ui.stop.addEventListener("click", () => act(() => timer.stop()));
 for (const [button, mode] of [[ui.pomodoroMode, Mode.POMODORO], [ui.countupMode, Mode.COUNTUP]]) {
   button.addEventListener("click", () => {
     ui.timerMessage.hidden = true;
     void screenLock.start();
-    runTimer(() => timer.setMode(mode));
+    act(() => timer.setMode(mode));
   });
 }
 
@@ -179,13 +208,16 @@ function completionMessage(title, body, tag) {
 ui.reset.addEventListener("click", () => {
   const { state } = timer.snapshot();
   if ((state === State.FOCUSING || state === State.PAUSED) && !confirm("Discard this focus session? It will not be counted.")) return;
-  runTimer(() => timer.reset());
+  act(() => timer.reset());
 });
 
 timer.on("change", renderTimer);
-timer.on("focus-completed", (session) => {
+timer.on("focus-completed", (session, { recorded = true } = {}) => {
   const title = session.mode === Mode.COUNTUP ? (session.focus_seconds === 7200 ? "2-hour limit reached" : "Count-up session complete") : "Focus complete";
-  completionMessage(title, `${formatDuration(session.focus_seconds)} recorded and queued for sync.`, `focus-${session.id}`);
+  const body = recorded
+    ? `${formatDuration(session.focus_seconds)} recorded and queued for sync.`
+    : `${formatDuration(session.focus_seconds)} recorded by the device that ran this session.`;
+  completionMessage(title, body, `focus-${session.id}`);
   renderSyncBanner();
   syncAndRefresh();
 });
@@ -205,17 +237,18 @@ async function runTimer(action = () => timer.tick()) {
   renderSyncBanner();
 }
 
-setInterval(() => runTimer(), 250);
+setInterval(() => runTimer().then(() => sync.pushIfChanged()), 250);
+setInterval(() => { if (!document.hidden) sync.pull().catch(() => {}); }, TIMER_PULL_MS);
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) {
     if (screenLock.getScreenState() === "unlocked") {
-      runTimer(() => timer.resumeByScreenUnlock());
+      act(() => timer.resumeByScreenUnlock());
     }
-    runTimer();
+    sync.pull().catch(() => {}).then(() => runTimer());
     refreshAll();
   } else {
     if (screenLock.getScreenState() === "locked") {
-      runTimer(() => timer.pauseByScreenLock());
+      act(() => timer.pauseByScreenLock());
     }
   }
 });
@@ -254,6 +287,7 @@ async function loadUsers() {
 
 ui.userSelect.addEventListener("change", () => {
   selectUser(Number(ui.userSelect.value));
+  sync.pull().catch(() => {}); // follow the newly selected user's shared timer
   refreshStats();
   leaderboard.refresh();
 });
@@ -371,10 +405,14 @@ const focusChart = createFocusChart({
   if ((await screenLock.checkPermission()) === "granted") {
     void screenLock.start();
   }
+  // Catch up with other devices before this page reconciles its own (possibly old) timer.
+  await within(sync.pull().catch(() => {}), 3_000);
   await runTimer();
   renderTimer(timer.snapshot());
   renderSyncBanner();
   await loadUsers();
+  // A first visit only knows its user now; pick up that user's shared timer right away.
+  await within(sync.pull().catch(() => {}), 3_000);
   await refreshAll();
   setInterval(refreshAll, REFRESH_MS);
   setInterval(checkHealth, HEALTH_MS);

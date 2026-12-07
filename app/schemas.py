@@ -178,3 +178,41 @@ class FocusStatsOut(BaseModel):
     generated_at_utc: str
     buckets: list[FocusStatsBucket]
     series: list[FocusStatsSeries]
+
+
+# --- Shared live timer ---------------------------------------------------------
+# Field names mirror the browser timer state (app/static/js/timer.js) so the
+# client can store and apply it without translation. Device-local fields such as
+# the running checkpoint (lastRunningAtMs) are deliberately not part of it.
+TimerPhase = Literal["IDLE", "FOCUSING", "PAUSED", "COMPLETED", "BREAK"]
+EpochMs = Annotated[int, Field(ge=0)]
+
+
+class TimerState(BaseModel):
+    state: TimerPhase
+    mode: FocusMode
+    userId: int | None = None
+    sessionId: UUID | None = None
+    startedAtMs: EpochMs | None = None
+    targetMs: EpochMs = 0
+    accumulatedMs: EpochMs = 0
+    segmentStartMs: EpochMs | None = None
+    completedAtMs: EpochMs | None = None
+    pausedByLock: bool = False
+    activeSegments: list[tuple[EpochMs, EpochMs]] | None = Field(default=None, max_length=10000)
+    # Browser that performed the last user action; only it auto-pauses and saves the session.
+    controllerId: str | None = Field(default=None, max_length=64)
+
+
+class TimerStateIn(BaseModel):
+    base_version: int = Field(ge=0)
+    state: TimerState
+
+
+class TimerStateOut(BaseModel):
+    user_id: int
+    version: int
+    state: TimerState | None
+    updated_at_utc: str | None
+    # Lets each browser correct for its own clock drift against one reference.
+    server_time_ms: int

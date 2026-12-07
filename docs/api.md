@@ -114,6 +114,48 @@ History entries also include `mode` (`pomodoro` or `countup`). Existing sessions
 
 ---
 
+## Shared timer
+
+One live timer record per user, shared by all of that user's browsers. Field names mirror the browser timer (`app/static/js/timer.js`). Writes use optimistic concurrency.
+
+### GET `/api/timer-state?user_id=1`
+
+Response `200`
+```json
+{
+  "user_id": 1,
+  "version": 4,
+  "state": {
+    "state": "FOCUSING", "mode": "pomodoro", "userId": 1,
+    "sessionId": "6f1d2b2e-8d41-4c8e-9c0a-1f7d2f0b9a11",
+    "startedAtMs": 1794409200000, "targetMs": 1500000, "accumulatedMs": 0,
+    "segmentStartMs": 1794409200000, "completedAtMs": null, "pausedByLock": false,
+    "activeSegments": [], "controllerId": "b8f7…"
+  },
+  "updated_at_utc": "2026-11-27T17:00:00Z",
+  "server_time_ms": 1794409260000
+}
+```
+
+`version: 0` with `state: null` means nothing has been shared yet. `server_time_ms` lets browsers correct their clock offset. Unknown user: `404 user_not_found`.
+
+### PUT `/api/timer-state/{user_id}`
+
+Request
+```json
+{ "base_version": 4, "state": { "state": "PAUSED", "mode": "pomodoro", "userId": 1, "...": "..." } }
+```
+
+| Situation | Result |
+|---|---|
+| `base_version` equals the stored version (0 if none) | Stored as version + 1, `200` with the new record |
+| `base_version` is older | `409 timer_state_conflict`; nothing changes. GET the newer state. |
+| `state.userId` set and not equal to the path user | `422 invalid_timer_state` |
+| Unknown user | `404 user_not_found` |
+| Bad phase/mode, negative times, bad UUID, `controllerId` over 64 chars, more than 10000 segments | `422` (FastAPI) |
+
+Unknown fields (such as the browser's local `lastRunningAtMs`) are ignored and not stored. The record is live state only; completed sessions are still saved through `POST /api/focus-sessions`, by the controlling browser.
+
 ## GET `/api/focus-stats`
 
 Shared chart data for **all users**; it does not filter by the selected browser user.

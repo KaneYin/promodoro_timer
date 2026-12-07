@@ -70,6 +70,10 @@ export const getLeaderboard = ({ metric, period, date, order }) =>
 export const getFocusStats = ({ period, date }) =>
   request("GET", "/api/focus-stats", { query: { period, date } });
 export const getFocusDates = () => request("GET", "/api/focus-stats/dates");
+// Shared live timer (docs/api.md, "Shared timer"): version 0 means no record yet.
+export const getTimerState = (userId) => request("GET", "/api/timer-state", { query: { user_id: userId } });
+export const putTimerState = (userId, baseVersion, state) =>
+  request("PUT", `/api/timer-state/${encodeURIComponent(userId)}`, { body: { base_version: baseVersion, state } });
 
 // --- Outbox: completed sessions waiting to reach the server ------------------
 

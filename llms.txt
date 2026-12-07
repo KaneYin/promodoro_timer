@@ -7,6 +7,7 @@ Key facts:
 - Calm green single-column layout. Start hides secondary content; pause retains the focus view, while break/idle restores it. Dark mode and reduced motion are supported.
 
 - Default timer: 25-minute focus / 5-minute break. Count-up mode saves actual seconds and stops automatically at 2 hours.
+- Each user's running timer is shared across their browsers/devices via the server (versioned `timer_states`, ~2 s polling, server clock). The device of the last button press controls auto-pause and saves the session once.
 - Two trusted users, no authentication. The server binds to 127.0.0.1. Tailscale Funnel must not be used.
 - Both timer modes split active time around pauses, detected screen locks, and prolonged browser suspension. Charts and rankings attribute durations to the hours or dates where focus happened, with legacy timing estimated.
 - Completed sessions go through an offline browser outbox with retry and UUID deduplication.

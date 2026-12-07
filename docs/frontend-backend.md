@@ -8,6 +8,7 @@ The frontend is static ES modules in `app/static/` with no build step. FastAPI s
 |---|---|
 | `index.html`, `css/style.css` | Single page: header, timer, stats, leaderboards |
 | `js/timer.js` | Timer state machine. No DOM, no network. |
+| `js/timer-sync.js` | Shared timer: pulls/pushes the user's timer state, clock offset. No DOM. |
 | `js/screen-lock.js` | Screen lock detection via Idle Detection API (`screenState`); auto-pauses when locked, auto-resumes when unlocked |
 | `js/notifications.js`, `notification-worker.js` | Opt-in silent completion notifications and notification clicks; no offline caching |
 | `js/api.js` | `fetch` wrappers, `ApiError`, and the offline outbox for completed sessions |
@@ -64,8 +65,22 @@ remaining = targetMs - elapsed
 | `focusTracker.rejected.v2.<uuid>` | One permanently refused session, including the reason |
 | `focusTracker.notifications.v1` | Explicit opt-in for silent notifications |
 | `focusTracker.deliveredNotifications.v1` | Recent notification tags for best-effort replay deduplication |
+| `focusTracker.deviceId.v1` | Random id of this browser profile, used as the shared timer's `controllerId` |
+| `focusTracker.timerSync.v1` | Last shared timer seen: user id, server version and its canonical JSON |
 
 A `storage` event listener follows changes from other tabs. Web Locks serialize timer controls and completion where supported. If both tabs replay completion, the server deduplicates by UUID. The old `pendingSessions.v1` and `rejectedSessions.v1` arrays migrate on first read; records are written before the old arrays are deleted. Per-record keys prevent an upload removing one session from overwriting another tab's new enqueue.
+
+## Shared timer (across browsers and devices)
+
+The timer is derived from a few timestamps, so sharing the timer means sharing those fields. Each user has one record on the server (`timer_states`, see [API](api.md#shared-timer)). All of that user's browsers follow it.
+
+- **Fields:** `state`, `mode`, `userId`, `sessionId`, `startedAtMs`, `targetMs`, `accumulatedMs`, `segmentStartMs`, `completedAtMs`, `pausedByLock`, `activeSegments`, `controllerId` (`SHARED_FIELDS` in `timer.js`). `lastRunningAtMs` stays local: it says whether *this page* was running.
+- **Pull:** on load (before the page reconciles its own possibly old timer), again once users are known, every 2 s while visible, on visibility recovery, on user switch and before every button action (bounded to 1.5 s so a slow network never blocks a press). A version this browser has not seen replaces the local timer; the local checkpoint restarts, so time before it is not "missed".
+- **Push:** after actions and on the 250 ms tick, when the shared fields differ from the last version seen, and only from the controller. Mirrors never publish automatic phase changes (Focus → Break → Ready), so a throttled background controller still runs and saves its own completion instead of adopting a Break from a mirror. The request carries `base_version`; a `409` means another device acted first, so its state is pulled and wins. Network errors keep the local state and retry after 5 s.
+- **Controller:** the browser that performed the last user action (Start, Pause, Resume, Reset, Stop & save, mode change). Only it auto-pauses for missed execution (75 s gap) or a detected screen lock, and only it writes the completed session to its outbox. Mirrors follow phase changes, show the completion notice ("recorded by the device that ran this session") and restart their own checkpoint after sleeping. A completion a mirror saw is kept locally (`pendingCompletion`); if you then press a button there before any newer state arrives (e.g. Skip break while the Mac tab is throttled), that device saves it as it takes control. The payload comes only from shared fields, so a copy the old controller also saved is identical and the server de-duplicates it. Any newer state from another device drops it. This keeps a sleeping wall tablet or a locked second Mac from pausing a session, and saves each session exactly once.
+- **Clock:** every response includes `server_time_ms`. The offset from the sample with the lowest round trip is added to `Date.now()`, so all browsers count down against the server's clock.
+- **Users:** a browser follows `timer.userId` while a session runs, otherwise the selected user. Switching users while idle adopts that user's shared timer (and locks the selector if it is running).
+- **Standalone:** a `PomodoroTimer` without `deviceId` (tests, older pages) behaves as before.
 
 ## Completing a session (outbox flow)
 
@@ -101,6 +116,7 @@ Retry triggers: right after completion, every 60 s, on the browser `online` even
 |---|---|
 | User dropdown | `GET /api/users` |
 | Connection pill | `GET /api/health` every 30 s |
+| Shared timer | `GET /api/timer-state?user_id=` on load, every 2 s while visible, before each button action; `PUT /api/timer-state/{user_id}` after a change |
 | Sessions today | `GET /api/focus-sessions?user_id=&start_date=today&end_date=today` |
 | Focus today | `GET /api/leaderboards?metric=focus&period=day&date=today` |
 | Focus this week | `GET /api/leaderboards?metric=focus&period=week` (the user's entry) |
@@ -147,9 +163,9 @@ All server strings are inserted with `textContent` (`el()` helper), never `inner
 
 - Clearing browser data loses unsynced sessions.
 - The notification-only worker does not cache pages; opening or reloading while offline is not guaranteed. Already loaded pages keep timing offline.
-- Browser state is origin-specific: localhost and Tailscale HTTPS have separate timer/outbox storage.
+- Outbox storage is origin-specific: localhost and Tailscale HTTPS queue completed sessions separately. The running timer itself is shared through the server.
 - Browsers without Web Locks have best-effort cross-tab timer synchronization.
-- No real-time timer sync across different browsers or devices.
+- Shared timer updates arrive by polling (about 2 s), not push. A device that changed the timer while offline loses to any newer change made elsewhere.
 - Sleep time counts as focus time (wall clock). Use Reset if that is wrong.
 - Anyone who can open the page can choose either user.
 
