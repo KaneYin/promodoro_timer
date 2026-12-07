@@ -68,6 +68,12 @@ class FocusSessionSavedOut(BaseModel):
     saved: bool
 
 
+class FocusSegmentOut(BaseModel):
+    started_at_utc: str
+    ended_at_utc: str
+    duration_seconds: float
+
+
 class FocusSessionOut(BaseModel):
     id: str
     user_id: int
@@ -76,6 +82,10 @@ class FocusSessionOut(BaseModel):
     focus_seconds: int
     target_seconds: int
     mode: FocusMode = "pomodoro"
+    segment_count: int | None = None
+    interruption_count: int | None = None
+    avg_segment_seconds: float | None = None
+    segments: list[FocusSegmentOut] | None = None
 
 
 # --- Screen time -------------------------------------------------------------
@@ -117,6 +127,18 @@ class FocusRhythm(BaseModel):
     windows: list[FocusRhythmWindow]
 
 
+# --- Focus quality (continuity & interruptions from active segments) ---------
+class FocusQuality(BaseModel):
+    tracked_sessions: int
+    legacy_sessions: int
+    total_segments: int
+    total_interruptions: int
+    tracked_focus_seconds: int
+    avg_interruptions_per_session: float | None = None
+    avg_continuous_seconds: float | None = None
+    longest_continuous_seconds: float | None = None
+
+
 # --- Leaderboards ------------------------------------------------------------
 class LeaderboardEntry(BaseModel):
     user_id: int
@@ -134,6 +156,8 @@ class LeaderboardEntry(BaseModel):
     days_expected: int | None = None
     # Focus time-of-day personality for this exact leaderboard window.
     rhythm: FocusRhythm | None = None
+    # Focus quality (interruptions and continuous stretches) for this window.
+    quality: FocusQuality | None = None
 
 
 class LeaderboardOut(BaseModel):
@@ -166,6 +190,7 @@ class FocusStatsSeries(BaseModel):
     total_seconds: int
     session_count: int
     rhythm: FocusRhythm | None = None
+    quality: FocusQuality | None = None
 
 
 class FocusStatsOut(BaseModel):

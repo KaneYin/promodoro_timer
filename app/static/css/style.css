@@ -173,6 +173,30 @@ body[data-phase="focusing"] .phase, body[data-phase="break"] .phase { color: var
   .stat:nth-child(n + 3) { border-top: 1px solid var(--line); margin-top: 16px; }
 }
 
+.stats-quality { margin-top: 20px; }
+.stats-quality dt { min-height: 2.8em; line-height: 1.4; }
+.stats-quality dd { font-size: clamp(20px, 3vw, 24px); }
+
+/* Expandable per-session quality list under Your stats */
+.sessions-panel { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 12px; font-size: 13px; }
+.sessions-panel summary { cursor: pointer; width: fit-content; color: var(--muted); border-radius: 4px; }
+.sessions-panel summary:hover { color: var(--accent); }
+.sessions-panel summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.sessions-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; }
+.sessions-range-label { color: var(--muted); font-size: 12px; }
+.sessions-list { margin-top: 10px; }
+.sessions-empty { color: var(--muted); margin: 8px 0 0; }
+.sessions-items { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.session-item { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.session-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; }
+.session-meta { color: var(--text); font-variant-numeric: tabular-nums; }
+.session-metrics { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; }
+.session-duration { font-weight: 600; font-size: 14px; }
+.session-badge { font-size: 12px; border-radius: 999px; padding: 1px 9px; color: var(--accent); background: var(--accent-soft); }
+.session-badge[data-interrupted="true"] { color: var(--warn); background: var(--warn-soft); }
+.session-avg { color: var(--muted); font-size: 12px; }
+.session-segments { color: var(--muted); font-size: 12px; margin-top: 4px; font-variant-numeric: tabular-nums; }
+
 /* Both users see the same series, irrespective of the personal user selector. */
 .focus-chart { margin-top: 56px; min-width: 0; }
 .chart-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
@@ -313,10 +337,17 @@ body[data-phase="focusing"] .hint { opacity: 0.7; }
 .personality-legend small { display: block; color: var(--muted); font-size: 11px; }
 .personality-share { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .personality-note { color: var(--muted); font-size: 12px; margin: 10px 0 0; }
+.quality-details { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.quality-details-title { color: var(--muted); font-size: 12px; font-weight: 600; margin-bottom: 8px; }
+.quality-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0; }
+.quality-metric dt { color: var(--muted); font-size: 12px; }
+.quality-metric dd { margin: 2px 0 0; font-size: 18px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.quality-metric small { color: var(--muted); font-size: 11px; display: block; margin-top: 2px; }
 @media (max-width: 520px) {
   .personality-breakdown { grid-template-columns: 1fr; gap: 12px; }
   .personality-details { grid-column: 1 / -1; }
   .personality-tooltip { left: auto; right: 0; transform: none; }
+  .quality-metrics { grid-template-columns: 1fr; }
 }
 
 /* Read-only personality rules page, sharing the app's theme. */

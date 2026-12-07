@@ -30,6 +30,14 @@ export function formatDuration(seconds) {
   return s === 0 ? "0m" : `${s}s`;
 }
 
+/** 1500 -> "25m", 750 -> "12m 30s", 4044 -> "1h 7m 24s", 45 -> "45s", null -> "—". */
+export function formatDurationExact(seconds) {
+  if (seconds === null || seconds === undefined || !Number.isFinite(seconds)) return "—";
+  const s = Math.max(0, Math.round(seconds));
+  const rest = s % 60;
+  return formatDuration(s) + (s >= 60 && rest ? ` ${rest}s` : "");
+}
+
 /** 90_000 ms -> "01:30" (rounds up so the display hits 00:00 exactly when time is up). */
 export function formatClock(ms) {
   const totalSeconds = Math.max(0, Math.ceil(ms / 1000));
@@ -72,6 +80,42 @@ export function formatDateOnly(isoDate, dayOffset = 0) {
     month: "short",
     day: "numeric",
   }).format(d);
+}
+
+/** Anchor an ISO date to the Monday of its week or first day of its month. */
+export function periodAnchor(isoDate, period) {
+  const date = new Date(`${isoDate}T00:00:00Z`);
+  if (period === "month") date.setUTCDate(1);
+  if (period === "week") date.setUTCDate(date.getUTCDate() - (date.getUTCDay() + 6) % 7);
+  return date.toISOString().slice(0, 10);
+}
+
+/** ISO timestamp -> "14:20" in the given IANA timezone (24-hour clock). */
+export function formatLocalTime(iso, timeZone = LEADERBOARD_TZ) {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(date);
+}
+
+/** Format a session start–end span in the project timezone, adding dates when needed. */
+export function formatTimeRange(startIso, endIso, { timeZone = LEADERBOARD_TZ, includeDate = false } = {}) {
+  const startMs = Date.parse(startIso);
+  const endMs = Date.parse(endIso);
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) return "";
+  const startDate = todayInTimezone(timeZone, startMs);
+  const endDate = todayInTimezone(timeZone, endMs);
+  const startTime = formatLocalTime(startIso, timeZone);
+  const endTime = formatLocalTime(endIso, timeZone);
+  if (startDate !== endDate) {
+    return `${formatDateOnly(startDate)} ${startTime} – ${formatDateOnly(endDate)} ${endTime}`;
+  }
+  return includeDate ? `${formatDateOnly(startDate)} · ${startTime} – ${endTime}` : `${startTime} – ${endTime}`;
 }
 
 /** UUID v4. crypto.randomUUID needs a secure context (https/localhost); fall back otherwise. */

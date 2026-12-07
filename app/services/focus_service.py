@@ -1,13 +1,19 @@
 """Completed Focus sessions. BEGIN IMMEDIATE serializes concurrent retry checks."""
 
 import sqlite3
-from datetime import UTC, date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from math import floor
 
 from app import config
 from app.errors import ConflictError, InvalidDataError, NotFoundError
 from app.periods import local_midnight_utc
-from app.schemas import FocusSessionIn, FocusSessionOut, FocusSessionSavedOut
+from app.schemas import (
+    FocusSegmentOut,
+    FocusSessionIn,
+    FocusSessionOut,
+    FocusSessionSavedOut,
+)
+from app.services.focus_intervals import scaled_segment_durations
 from app.timeutil import to_utc_iso, utc_now
 
 
@@ -139,22 +145,76 @@ def list_focus_sessions(
         raise InvalidDataError(
             "end_date must not precede start_date", code="invalid_date_range"
         )
-    conditions, values = ["user_id = ?"], [user_id]
+    conditions, values = ["f.user_id = ?"], [user_id]
     try:
         if start_date:
-            conditions.append("completed_at_utc >= ?")
+            conditions.append("f.completed_at_utc >= ?")
             values.append(to_utc_iso(local_midnight_utc(start_date)))
         if end_date:
-            conditions.append("completed_at_utc < ?")
+            conditions.append("f.completed_at_utc < ?")
             values.append(to_utc_iso(local_midnight_utc(end_date + timedelta(days=1))))
     except (ValueError, OverflowError) as exc:
         raise InvalidDataError(
             "Date is outside the supported calendar range", code="invalid_date_range"
         ) from exc
     rows = conn.execute(
-        "SELECT * FROM focus_sessions WHERE "
+        """SELECT f.id, f.user_id, f.started_at_utc, f.completed_at_utc,
+                  f.focus_seconds, f.target_seconds, f.mode,
+                  s.started_at_utc AS segment_start, s.ended_at_utc AS segment_end
+           FROM focus_sessions f
+           LEFT JOIN focus_session_segments s ON s.session_id = f.id
+           WHERE """
         + " AND ".join(conditions)
-        + " ORDER BY completed_at_utc DESC, id",
+        + " ORDER BY f.completed_at_utc DESC, f.id, s.position",
         values,
     ).fetchall()
-    return [FocusSessionOut(**dict(row)) for row in rows]
+
+    grouped: dict[str, dict] = {}
+    for row in rows:
+        item = grouped.get(row["id"])
+        if item is None:
+            item = {
+                "session": {
+                    "id": row["id"],
+                    "user_id": row["user_id"],
+                    "started_at_utc": row["started_at_utc"],
+                    "completed_at_utc": row["completed_at_utc"],
+                    "focus_seconds": row["focus_seconds"],
+                    "target_seconds": row["target_seconds"],
+                    "mode": row["mode"],
+                },
+                "raw_segments": [],
+            }
+            grouped[row["id"]] = item
+        if row["segment_start"] is not None:
+            item["raw_segments"].append((row["segment_start"], row["segment_end"]))
+
+    sessions_out: list[FocusSessionOut] = []
+    for entry in grouped.values():
+        session = entry["session"]
+        raw_segments = entry["raw_segments"]
+        if not raw_segments:
+            sessions_out.append(FocusSessionOut(**session))
+            continue
+        parsed = [
+            (datetime.fromisoformat(start), datetime.fromisoformat(end))
+            for start, end in raw_segments
+        ]
+        durations = scaled_segment_durations(parsed, session["focus_seconds"])
+        sessions_out.append(
+            FocusSessionOut(
+                **session,
+                segment_count=len(raw_segments),
+                interruption_count=len(raw_segments) - 1,
+                avg_segment_seconds=session["focus_seconds"] / len(raw_segments),
+                segments=[
+                    FocusSegmentOut(
+                        started_at_utc=start,
+                        ended_at_utc=end,
+                        duration_seconds=duration,
+                    )
+                    for (start, end), duration in zip(raw_segments, durations)
+                ],
+            )
+        )
+    return sessions_out

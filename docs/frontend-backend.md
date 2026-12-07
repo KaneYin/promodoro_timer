@@ -14,6 +14,8 @@ The frontend is static ES modules in `app/static/` with no build step. FastAPI s
 | `js/api.js` | `fetch` wrappers, `ApiError`, and the offline outbox for completed sessions |
 | `js/leaderboard.js` | Leaderboard panel (tabs, period, order, rendering) |
 | `js/focus-chart.js` | Shared grouped bar chart, fixed user colors, recorded-period menu and accessible data table |
+| `js/focus-rhythm.js` | Focus personality badge, tooltip and Details pie breakdown |
+| `js/focus-quality.js` | Focus quality summaries, Details quality block and per-session interruption list |
 | `js/app.js` | Wires everything together, user selector, stats, polling |
 | `js/util.js` | Formatting, UUID, timezone-safe "today" |
 
@@ -117,14 +119,14 @@ Retry triggers: right after completion, every 60 s, on the browser `online` even
 | User dropdown | `GET /api/users` |
 | Connection pill | `GET /api/health` every 30 s |
 | Shared timer | `GET /api/timer-state?user_id=` on load, every 2 s while visible, before each button action; `PUT /api/timer-state/{user_id}` after a change |
-| Sessions today | `GET /api/focus-sessions?user_id=&start_date=today&end_date=today` |
-| Focus today | `GET /api/leaderboards?metric=focus&period=day&date=today` |
-| Focus this week | `GET /api/leaderboards?metric=focus&period=week` (the user's entry) |
+| Sessions today / This week | `GET /api/focus-sessions?user_id=&start_date=…&end_date=today` (count, per-session interruptions, continuous stretches) |
+| Focus today & quality | `GET /api/leaderboards?metric=focus&period=day&date=today` (duration and `quality`) |
+| Focus this week & quality | `GET /api/leaderboards?metric=focus&period=week` (the user's entry duration and `quality`) |
 | Screen time today and last sync | `GET /api/leaderboards?metric=screen&period=day` (the user's entry) |
 | Leaderboard panel | `GET /api/leaderboards?metric=…&period=…&order=…` |
 | Shared Focus chart | `GET /api/focus-stats?period=…&date=…` (always both users; no user filter) |
 | Chart history options | `GET /api/focus-stats/dates` (dates touched by active intervals and legacy estimates across both users) |
-| Focus personality icons and Details | `entries[].rhythm` from the leaderboard response; shares the chart's period/history selection |
+| Focus personality & quality Details | `entries[].rhythm` and `entries[].quality` from the leaderboard response; shares the chart's period/history selection |
 
 Statistics and leaderboards refresh every 60 s, on tab visibility recovery, and after a session sync. Health is also checked every 30 s. A failed initial user request is retried after a successful health check until the list loads.
 The shared chart follows the same refresh triggers, preserving its own selected date/period. Switching the personal user does not alter the comparison chart. It uses SVG with adjacent bars, tooltip/selection details, stable colors by user id and an expandable table. Offline transitions invalidate in-flight chart requests and clear prior totals.

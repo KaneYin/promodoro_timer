@@ -7,6 +7,7 @@ from app import config
 from app.periods import PeriodWindow, resolve_window, today_local
 from app.schemas import LeaderboardEntry, LeaderboardOut, Metric, Order, Period
 from app.services.focus_intervals import load_focus_intervals
+from app.services.focus_quality_service import get_focus_qualities
 from app.services.focus_rhythm_service import get_focus_rhythms
 from app.timeutil import parse_utc_iso, to_utc_iso, utc_now
 
@@ -34,8 +35,10 @@ def get_leaderboard(
         else screen_entries(conn, window, now)
     )
     rhythms = get_focus_rhythms(conn, window)
+    qualities = get_focus_qualities(conn, window)
     for entry in entries:
         entry.rhythm = rhythms[entry.user_id]
+        entry.quality = qualities[entry.user_id]
     return LeaderboardOut(
         metric=metric,
         period=period,

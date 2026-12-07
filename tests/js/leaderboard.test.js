@@ -2,14 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createLeaderboard } from "../../app/static/js/leaderboard.js";
 import { createDOM, contents, descendants } from "./dom.js";
-import { rhythmFixture } from "./personality-fixture.js";
+import { rhythmFixture, qualityFixture } from "./personality-fixture.js";
 
 function response(url) {
   const period=url.searchParams.get("period"), date=url.searchParams.get("date");
   const key=period==="week"?"flexible":period==="month"?"discovering":date==="2026-11-13"?"night_owl":"early_bird";
   return {metric:url.searchParams.get("metric"),period,period_start:date,period_end_exclusive:date,
     timezone:"America/Chicago",entries:[{user_id:1,display_name:"Yinkun",duration_seconds:3000,rank:1,
-      data_status:"available",rhythm:rhythmFixture(key,period)}]};
+      data_status:"available",rhythm:rhythmFixture(key,period),quality:qualityFixture(period==="week"?4:2)}]};
 }
 
 function setup() {
@@ -70,4 +70,11 @@ test("current leaderboard follows the local date and ignores late offline replie
   let release;globalThis.fetch=url=>new Promise(resolve=>{release=()=>resolve({ok:true,json:async()=>response(url)});});
   const pending=x.board.refresh();x.board.setOffline();release();await pending;
   assert.equal(icons(x).length,0);assert.match(contents(x.node("lb-list")),/Cannot reach/);
+});
+
+test("leaderboard Details shows Focus quality metrics across period changes",async()=>{
+  const x=setup();await x.board.refresh();
+  assert.match(contents(panels(x)[0]),/Focus quality.*Interruptions \/ session.*0\.5.*Avg continuous focus.*16m 40s/);
+  await x.board.setSelection({period:"week",date:"2026-11-14",followToday:false});
+  assert.match(contents(panels(x)[0]),/Interruptions \/ session.*0\.3.*Avg continuous focus.*20m/);
 });

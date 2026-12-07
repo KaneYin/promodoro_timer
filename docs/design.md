@@ -23,6 +23,7 @@ flowchart LR
 - Stored instants are aware UTC, normalized to fixed-width whole-second strings.
 - Day/week/month windows are half-open. Weeks begin Monday. Local midnight conversion handles DST independently at both boundaries.
 - Focus duration is assigned to the local dates touched by each active interval. Session counts use the completion date. Pauses and breaks are excluded; cancelled sessions are never saved.
+- Focus quality (interruptions per session and average/longest continuous focus stretch) is aggregated by completion date from stored `focus_session_segments` (`segment_count - 1` interruptions per tracked session). Legacy sessions without segment rows are counted separately and never treated as uninterrupted.
 - A Focus UUID identifies immutable content. Equal retries succeed, changed content conflicts, and competing writes are serialized.
 - Screen Time is a cumulative snapshot per device/date. Newer collections replace; older/equal collections do not refresh server receipt time.
 

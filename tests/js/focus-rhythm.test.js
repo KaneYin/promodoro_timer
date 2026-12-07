@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { personalityBadge, personalityDetails, pieData } from "../../app/static/js/focus-rhythm.js";
 import { createDOM, contents, descendants } from "./dom.js";
-import { rhythmFixture } from "./personality-fixture.js";
+import { rhythmFixture, qualityFixture } from "./personality-fixture.js";
 
 function setup() {
   const {document,Element}=createDOM();globalThis.document=document;globalThis.Node=Element;
@@ -50,4 +50,14 @@ test("pie geometry uses unrounded durations, including tiny slices",()=>{
   assert.equal(data[0].share,.0001);assert.equal(data[1].share,.9999);
   assert.ok(data.every(w=>w.path&&!/NaN|Infinity/.test(w.path)));
   assert.equal(pieData([{duration_seconds:0}])[0].share,0);
+});
+
+test("Details renders Focus quality alongside the pie while keeping six window list items",()=>{
+  setup();
+  const panel=personalityDetails({display_name:"Yinkun",rhythm:rhythmFixture(),quality:qualityFixture(2)});
+  assert.equal(descendants(panel).filter(n=>n.tagName==="li").length,6);
+  const text=contents(panel);
+  assert.match(text,/Focus quality/);
+  assert.match(text,/Interruptions \/ session.*0\.5/);
+  assert.match(text,/Avg continuous focus.*16m 40s.*Longest 25m/);
 });

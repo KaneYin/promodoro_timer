@@ -105,12 +105,28 @@ Response `200`: array of
   "started_at_utc": "2026-11-11T15:00:00Z",
   "completed_at_utc": "2026-11-11T15:25:00Z",
   "focus_seconds": 1500,
-  "target_seconds": 1500
+  "target_seconds": 1500,
+  "mode": "pomodoro",
+  "segment_count": 2,
+  "interruption_count": 1,
+  "avg_segment_seconds": 750.0,
+  "segments": [
+    {
+      "started_at_utc": "2026-11-11T15:00:00+00:00",
+      "ended_at_utc": "2026-11-11T15:10:00+00:00",
+      "duration_seconds": 600.0
+    },
+    {
+      "started_at_utc": "2026-11-11T15:15:00+00:00",
+      "ended_at_utc": "2026-11-11T15:30:00+00:00",
+      "duration_seconds": 900.0
+    }
+  ]
 }
 ```
 Errors: `404 user_not_found`, `422 invalid_date_range` when `end_date < start_date`.
 
-History entries also include `mode` (`pomodoro` or `countup`). Existing sessions are migrated to Pomodoro on startup. Both modes are summed together in Focus leaderboards.
+History entries also include `mode` (`pomodoro` or `countup`). Existing sessions are migrated to Pomodoro on startup. Both modes are summed together in Focus leaderboards. For sessions with stored `focus_session_segments`, `segment_count`, `interruption_count` (`segment_count - 1`), `avg_segment_seconds`, and proportionally scaled `segments` are returned; legacy sessions without segment rows return `null` for all four fields.
 
 ---
 
@@ -176,7 +192,9 @@ Daily charts group by actual UTC hours converted to the leaderboard timezone: 23
 
 **Focus Rhythm:** each series additionally contains `rhythm`, computed from active intervals clipped to the requested period. Includes `key`, `label`, `emoji`, `total_seconds`, `active_days`, `minimum_seconds`, `minimum_days`, `estimated_seconds`, and six `windows` (key/label/emoji/time_range/duration_seconds/share). Rhythm totals retain fractional seconds for classification. See [definitions and examples](focus-rhythm.md).
 
-The same model is also included as `entries[].rhythm` in `GET /api/leaderboards`, for the leaderboard's requested `period` and `date`, with both metrics. This always describes focus time, even when ranking Screen Time. Ranking duration, freshness and eligibility rules are unchanged.
+**Focus Quality:** each series (and each `entries[]` item in `GET /api/leaderboards`) also includes `quality` for sessions completed within the requested window (`tracked_sessions`, `legacy_sessions`, `total_segments`, `total_interruptions`, `tracked_focus_seconds`, `avg_interruptions_per_session`, `avg_continuous_seconds`, and `longest_continuous_seconds`). Average/longest fields are `null` when `tracked_sessions == 0`, and legacy sessions without segments are excluded from continuity averages.
+
+The same `rhythm` and `quality` models are included in `GET /api/leaderboards` (`entries[].rhythm`, `entries[].quality`) for the leaderboard's requested `period` and `date`, with both metrics. Both always describe focus time/quality, even when ranking Screen Time. Ranking duration, freshness and eligibility rules are unchanged.
 
 Invalid period/date or unsupported calendar bounds return 422. Database failures return 503. Example: `/api/focus-stats?period=month&date=2026-11-13`.
 

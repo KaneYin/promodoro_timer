@@ -72,6 +72,39 @@
             <small id="stat-screen-sync"></small>
           </div>
         </dl>
+        <dl class="stats stats-quality" aria-label="Focus quality">
+          <div class="stat">
+            <dt>Interruptions today</dt>
+            <dd id="stat-interruptions-today">—</dd>
+            <small id="stat-interruptions-today-sub"></small>
+          </div>
+          <div class="stat">
+            <dt>Avg continuous today</dt>
+            <dd id="stat-continuous-today">—</dd>
+            <small id="stat-continuous-today-sub"></small>
+          </div>
+          <div class="stat">
+            <dt>Interruptions this week</dt>
+            <dd id="stat-interruptions-week">—</dd>
+            <small id="stat-interruptions-week-sub"></small>
+          </div>
+          <div class="stat">
+            <dt>Avg continuous this week</dt>
+            <dd id="stat-continuous-week">—</dd>
+            <small id="stat-continuous-week-sub"></small>
+          </div>
+        </dl>
+        <details id="sessions-panel" class="sessions-panel">
+          <summary id="sessions-summary">Today's sessions</summary>
+          <div class="sessions-toolbar">
+            <div class="segmented" role="group" aria-label="Session history range">
+              <button id="sessions-range-today" type="button" data-sessions-range="day" aria-pressed="true">Today</button>
+              <button id="sessions-range-week" type="button" data-sessions-range="week" aria-pressed="false">This week</button>
+            </div>
+            <span id="sessions-range-label" class="sessions-range-label"></span>
+          </div>
+          <div id="sessions-list" class="sessions-list"></div>
+        </details>
         <section id="focus-chart" class="focus-chart" aria-labelledby="chart-title">
           <div class="chart-heading">
             <h3 id="chart-title">Focus comparison</h3>

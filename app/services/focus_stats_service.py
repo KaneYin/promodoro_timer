@@ -13,6 +13,7 @@ from app.schemas import (
     Period,
 )
 from app.services.focus_intervals import load_focus_intervals
+from app.services.focus_quality_service import get_focus_qualities
 from app.services.focus_rhythm_service import get_focus_rhythms
 from app.timeutil import parse_utc_iso, to_utc_iso, utc_now_iso
 
@@ -118,8 +119,10 @@ def get_focus_stats(
             item.duration_seconds[index] += seconds
             item.total_seconds += seconds
     rhythms = get_focus_rhythms(conn, window)
+    qualities = get_focus_qualities(conn, window)
     for user_id, item in series.items():
         item.rhythm = rhythms[user_id]
+        item.quality = qualities[user_id]
     return FocusStatsOut(
         period=period,
         period_start=window.start_date,

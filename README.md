@@ -54,9 +54,10 @@ It is for study partners, remote coworkers, couples or friends who want a shared
 
 ### Stats and leaderboards
 
+- **Focus quality:** shows how often sessions are interrupted by pauses, screen locks or prolonged browser suspension, plus average and longest continuous focus stretches from active segments. **Your stats** displays today and this week summaries along with an expandable **Today's sessions** / **This week** list showing each session's interruption count and continuous stretches; **Leaderboards → Details** shows the same quality breakdown for both users in the selected day, week or month. Older sessions without segment records are excluded and disclosed rather than counted as uninterrupted.
 - **Focus leaderboards:** local-day history and day/week/month leaderboards, including DST boundaries and competition ranks.
 - **Two-user focus chart:** shared bar chart below personal stats splitting active time into hours for the day, days for the week and Monday-aligned weeks for the month. It opens the current period using the browser clock. The history menu lists only periods with recorded sessions. It uses fixed user colors and includes an accessible data table.
-- **Focus personality:** a compact icon beside each name in Leaderboards describes the selected day, week or month. Hover over the icon (or focus it with the keyboard) to read its English name. Expand **Details** for a pie chart, each time window’s percentage and duration, and active days. **Rules ↗** opens a read-only explanation in a new tab. See [Focus Rhythm](docs/focus-rhythm.md) for the full definitions.
+- **Focus personality:** a compact icon beside each name in Leaderboards describes the selected day, week or month. Hover over the icon (or focus it with the keyboard) to read its English name. Expand **Details** for a pie chart, each time window’s percentage and duration, active days and Focus quality. **Rules ↗** opens a read-only explanation in a new tab. See [Focus Rhythm](docs/focus-rhythm.md) for the full definitions.
 - **Screen Time leaderboard:** ActivityWatch foreground-window time intersected with not-AFK time, with cumulative daily snapshots and historical backfill.
 - **Honest coverage:** screen data that is incomplete, stale or missing is displayed but never ranked.
 
@@ -90,6 +91,12 @@ In **Focus comparison**, choose **Daily**, **Weekly** or **Monthly**, then selec
 
 The sample session from 22:20 to 00:10 produces two bars on November 13 (40 minutes at 22:00 and 60 minutes at 23:00). The last 10 minutes appear on November 14.
 
+### Track interruptions and continuous focus
+
+Below **Your stats**, the Focus quality row displays **Interruptions today**, **Avg continuous today**, **Interruptions this week** and **Avg continuous this week**. Expand **Today's sessions** (or switch to **This week**) to inspect how many times each session was interrupted by a pause or screen lock, its average continuous duration and its individual stretches.
+
+<img src="docs/images/focus-quality.png" alt="Example Your stats section showing today and weekly Focus quality averages and Today's sessions expanded with interruption counts and continuous stretches" width="760" />
+
 ### A small icon beside each name
 
 On November 13 in this example, Yinkun’s late-night focus makes him a **Night Owl**; Ruiping’s morning focus makes her an **Early Bird**. Both results belong to the selected date.
@@ -98,9 +105,9 @@ On November 13 in this example, Yinkun’s late-night focus makes him a **Night 
 
 ### Open Details when you want the breakdown
 
-Select **Weekly** and expand **Details**. In this example, 59.2% of Yinkun’s weekly focus falls in the Early Bird window and 40.8% in Night Owl. Labels use the whole selected period’s focus duration; they are not a vote of its daily labels.
+Select **Weekly** and expand **Details**. In this example, 59.2% of Yinkun’s weekly focus falls in the Early Bird window and 40.8% in Night Owl, while **Focus quality** shows an average of **0.8** interruptions per session and **27m 13s** of continuous focus (`Longest 40m`). Labels use the whole selected period’s focus duration; they are not a vote of its daily labels.
 
-<img src="docs/images/details.png" alt="Weekly leaderboard with Details expanded: Early Bird 59.2%, Night Owl 40.8%, and a pie chart for Yinkun" width="820" />
+<img src="docs/images/details.png" alt="Weekly leaderboard with Details expanded: Early Bird 59.2%, Night Owl 40.8%, pie chart and Focus quality showing 0.8 interruptions per session and 27m 13s average continuous focus for Yinkun" width="820" />
 
 ### Understand the rules
 

@@ -1,4 +1,5 @@
 import { el, formatDuration } from "./util.js";
+import { qualityDetailsBlock } from "./focus-quality.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const percent = (share) => `${Math.round(share * 1000) / 10}%`;
@@ -65,6 +66,7 @@ export function personalityDetails(entry, { open = false, onToggle = () => {} } 
     ),
     el("p", { class: "personality-note" }, note),
     rhythm.estimated_seconds > 0 ? el("p", { class: "personality-note" }, `Includes ${formatDuration(rhythm.estimated_seconds)} of estimated timing from older sessions.`) : null,
+    qualityDetailsBlock(entry),
   );
   panel.open = open;
   panel.addEventListener("toggle", () => onToggle(panel.open));

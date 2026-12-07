@@ -1,4 +1,4 @@
-"""Active intervals shared by charts, rankings, and time-of-day rhythms."""
+"""Active intervals shared by charts, rankings, time-of-day rhythms, and quality."""
 
 import sqlite3
 from dataclasses import dataclass
@@ -7,6 +7,20 @@ from datetime import datetime, timedelta
 from app.timeutil import to_utc_iso
 
 MICROSECOND = timedelta(microseconds=1)
+
+
+def scaled_segment_durations(
+    segments: list[tuple[datetime, datetime]], focus_seconds: int
+) -> list[float]:
+    """Scale active segment spans proportionally to whole-second focus_seconds."""
+    if not segments:
+        return []
+    raw = [max(0.0, (end - start).total_seconds()) for start, end in segments]
+    span = sum(raw)
+    if span <= 0:
+        return [focus_seconds / len(segments)] * len(segments)
+    weight = focus_seconds / span
+    return [duration * weight for duration in raw]
 
 
 @dataclass

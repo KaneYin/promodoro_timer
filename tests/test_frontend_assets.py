@@ -35,6 +35,7 @@ def test_html_is_fresh_and_entire_module_graph_uses_versioned_urls(client):
             for specifier in re.findall(r'from\s+["\']([^"\']+)["\']', response.text)
         )
     assert f"{ASSET_PREFIX}/js/focus-chart.js" in visited
+    assert f"{ASSET_PREFIX}/js/focus-quality.js" in visited
     assert f"{ASSET_PREFIX}/js/api.js" in visited
 
 

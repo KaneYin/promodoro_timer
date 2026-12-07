@@ -15,11 +15,12 @@ import {
 } from "./api.js";
 import { createLeaderboard } from "./leaderboard.js";
 import { createFocusChart } from "./focus-chart.js";
+import { qualitySummaryValues, renderSessionList } from "./focus-quality.js";
 import { PomodoroTimer, State, Mode } from "./timer.js";
 import { TimerSync, deviceIdFor } from "./timer-sync.js";
 import { SilentNotifications } from "./notifications.js";
 import { ScreenLockDetector } from "./screen-lock.js";
-import { LEADERBOARD_TZ, el, formatClock, formatDuration, timeAgo, todayInTimezone } from "./util.js";
+import { LEADERBOARD_TZ, el, formatClock, formatDateOnly, formatDuration, periodAnchor, timeAgo, todayInTimezone } from "./util.js";
 
 const USER_KEY = "focusTracker.userId";
 const REFRESH_MS = 60_000;
@@ -51,6 +52,20 @@ const ui = {
   statWeek: $("stat-week"),
   statScreen: $("stat-screen"),
   statScreenSync: $("stat-screen-sync"),
+  statInterruptionsToday: $("stat-interruptions-today"),
+  statInterruptionsTodaySub: $("stat-interruptions-today-sub"),
+  statContinuousToday: $("stat-continuous-today"),
+  statContinuousTodaySub: $("stat-continuous-today-sub"),
+  statInterruptionsWeek: $("stat-interruptions-week"),
+  statInterruptionsWeekSub: $("stat-interruptions-week-sub"),
+  statContinuousWeek: $("stat-continuous-week"),
+  statContinuousWeekSub: $("stat-continuous-week-sub"),
+  sessionsPanel: $("sessions-panel"),
+  sessionsSummary: $("sessions-summary"),
+  sessionsRangeToday: $("sessions-range-today"),
+  sessionsRangeWeek: $("sessions-range-week"),
+  sessionsRangeLabel: $("sessions-range-label"),
+  sessionsList: $("sessions-list"),
 };
 
 // Dev shortcut: /?focus=10&break=5 uses 10 s / 5 s phases. The server still enforces its own minimum target.
@@ -60,7 +75,16 @@ const secondsParam = (name) => {
   return Number.isFinite(n) && n > 0 ? n * 1000 : undefined;
 };
 
-const app = { users: [], userId: null, usersLoaded: false, statsSeq: 0, storageError: "" };
+const app = {
+  users: [],
+  userId: null,
+  usersLoaded: false,
+  statsSeq: 0,
+  storageError: "",
+  sessionsRange: "day",
+  todaySessions: null,
+  weekSessions: null,
+};
 const notifications = new SilentNotifications({ storage: localStorage, onChange: renderNotificationControls });
 const screenLock = new ScreenLockDetector({
   onLock: () => act(() => timer.pauseByScreenLock()),
@@ -287,6 +311,8 @@ async function loadUsers() {
 
 ui.userSelect.addEventListener("change", () => {
   selectUser(Number(ui.userSelect.value));
+  app.todaySessions = null;
+  app.weekSessions = null;
   sync.pull().catch(() => {}); // follow the newly selected user's shared timer
   refreshStats();
   leaderboard.refresh();
@@ -296,28 +322,136 @@ ui.userSelect.addEventListener("change", () => {
 
 const dash = "—";
 
+function applyQualityRow(quality, intEl, intSubEl, contEl, contSubEl) {
+  const q = qualitySummaryValues(quality);
+  intEl.textContent = q.interruptions;
+  intSubEl.textContent = q.interruptionsSub;
+  contEl.textContent = q.continuous;
+  contSubEl.textContent = q.continuousSub;
+}
+
+function syncSessionRangeButtons() {
+  ui.sessionsRangeToday.setAttribute("aria-pressed", String(app.sessionsRange === "day"));
+  ui.sessionsRangeWeek.setAttribute("aria-pressed", String(app.sessionsRange === "week"));
+}
+
+function renderActiveSessions(today) {
+  syncSessionRangeButtons();
+  const isWeek = app.sessionsRange === "week";
+  const sessions = isWeek ? app.weekSessions : app.todaySessions;
+  if (!sessions) {
+    ui.sessionsSummary.textContent = isWeek ? "This week's sessions" : "Today's sessions";
+    ui.sessionsRangeLabel.textContent = "";
+    ui.sessionsList.replaceChildren(el("p", { class: "sessions-empty" }, "Loading sessions…"));
+    return;
+  }
+  ui.sessionsSummary.textContent = isWeek
+    ? `This week's sessions (${sessions.length})`
+    : `Today's sessions (${sessions.length})`;
+  const start = isWeek ? periodAnchor(today, "week") : today;
+  const first = formatDateOnly(start);
+  const last = formatDateOnly(today);
+  ui.sessionsRangeLabel.textContent = `${first === last ? first : `${first} – ${last}`}, ${today.slice(0, 4)} · ${LEADERBOARD_TZ}`;
+  renderSessionList(ui.sessionsList, sessions, { includeDate: isWeek });
+}
+
+async function loadWeekSessions(userId, today, seq) {
+  const startDate = periodAnchor(today, "week");
+  try {
+    const list = await getFocusSessions({ userId, startDate, endDate: today });
+    if (userId !== app.userId || seq !== app.statsSeq) return;
+    app.weekSessions = list;
+    if (app.sessionsRange === "week") renderActiveSessions(today);
+  } catch {
+    if (userId !== app.userId || seq !== app.statsSeq) return;
+    if (app.sessionsRange === "week") {
+      ui.sessionsSummary.textContent = "This week's sessions";
+      ui.sessionsList.replaceChildren(el("p", { class: "sessions-empty" }, "Could not load sessions."));
+    }
+  }
+}
+
+for (const [button, range] of [[ui.sessionsRangeToday, "day"], [ui.sessionsRangeWeek, "week"]]) {
+  button.addEventListener("click", () => {
+    if (app.sessionsRange === range) return;
+    app.sessionsRange = range;
+    const today = todayInTimezone(LEADERBOARD_TZ);
+    renderActiveSessions(today);
+    if (range === "week" && app.userId !== null && app.weekSessions === null) {
+      void loadWeekSessions(app.userId, today, app.statsSeq);
+    }
+  });
+}
+
+ui.sessionsPanel.addEventListener("toggle", () => {
+  if (ui.sessionsPanel.open && app.sessionsRange === "week" && app.userId !== null && app.weekSessions === null) {
+    void loadWeekSessions(app.userId, todayInTimezone(LEADERBOARD_TZ), app.statsSeq);
+  }
+});
+
 async function refreshStats() {
   const seq = ++app.statsSeq;
   if (app.userId === null) return;
   const userId = app.userId;
   const today = todayInTimezone(LEADERBOARD_TZ);
+  const weekStart = periodAnchor(today, "week");
 
-  const [sessions, focusDay, focusWeek, screenDay] = await Promise.allSettled([
+  const requests = [
     getFocusSessions({ userId, startDate: today, endDate: today }),
     getLeaderboard({ metric: "focus", period: "day", date: today }),
     getLeaderboard({ metric: "focus", period: "week", date: today }),
     getLeaderboard({ metric: "screen", period: "day", date: today }),
-  ]);
+  ];
+  if (app.sessionsRange === "week") {
+    requests.push(getFocusSessions({ userId, startDate: weekStart, endDate: today }));
+  }
+
+  const [sessions, focusDay, focusWeek, screenDay, weekSessions] = await Promise.allSettled(requests);
   if (userId !== app.userId || seq !== app.statsSeq) return;
 
   const mine = (r) => (r.status === "fulfilled" ? r.value.entries.find((e) => e.user_id === userId) : undefined);
 
   ui.statCount.textContent = sessions.status === "fulfilled" ? String(sessions.value.length) : dash;
+  app.todaySessions = sessions.status === "fulfilled" ? sessions.value : null;
+  if (app.sessionsRange === "week") {
+    app.weekSessions = weekSessions?.status === "fulfilled" ? weekSessions.value : null;
+  } else {
+    app.weekSessions = null;
+  }
+
   const day = mine(focusDay);
   ui.statToday.textContent = day ? formatDuration(day.duration_seconds) : dash;
+  applyQualityRow(
+    day?.quality,
+    ui.statInterruptionsToday,
+    ui.statInterruptionsTodaySub,
+    ui.statContinuousToday,
+    ui.statContinuousTodaySub,
+  );
 
   const week = mine(focusWeek);
   ui.statWeek.textContent = week ? formatDuration(week.duration_seconds) : dash;
+  applyQualityRow(
+    week?.quality,
+    ui.statInterruptionsWeek,
+    ui.statInterruptionsWeekSub,
+    ui.statContinuousWeek,
+    ui.statContinuousWeekSub,
+  );
+
+  if (app.sessionsRange === "day" && sessions.status !== "fulfilled") {
+    syncSessionRangeButtons();
+    ui.sessionsSummary.textContent = "Today's sessions";
+    ui.sessionsRangeLabel.textContent = "";
+    ui.sessionsList.replaceChildren(el("p", { class: "sessions-empty" }, "Could not load sessions."));
+  } else if (app.sessionsRange === "week" && weekSessions?.status !== "fulfilled") {
+    syncSessionRangeButtons();
+    ui.sessionsSummary.textContent = "This week's sessions";
+    ui.sessionsRangeLabel.textContent = "";
+    ui.sessionsList.replaceChildren(el("p", { class: "sessions-empty" }, "Could not load sessions."));
+  } else {
+    renderActiveSessions(today);
+  }
 
   const screen = mine(screenDay);
   if (!screen || screen.data_status === "no_data") {
@@ -359,8 +493,15 @@ function setConnection(online) {
   ui.connectionText.textContent = online ? "Connected" : "Offline";
   if (!online) {
     app.statsSeq += 1;
+    app.todaySessions = null;
+    app.weekSessions = null;
     ui.statCount.textContent = ui.statToday.textContent = ui.statWeek.textContent = ui.statScreen.textContent = dash;
     ui.statScreenSync.textContent = "Server unavailable";
+    applyQualityRow(null, ui.statInterruptionsToday, ui.statInterruptionsTodaySub, ui.statContinuousToday, ui.statContinuousTodaySub);
+    applyQualityRow(null, ui.statInterruptionsWeek, ui.statInterruptionsWeekSub, ui.statContinuousWeek, ui.statContinuousWeekSub);
+    ui.sessionsSummary.textContent = app.sessionsRange === "week" ? "This week's sessions" : "Today's sessions";
+    ui.sessionsRangeLabel.textContent = "";
+    ui.sessionsList.replaceChildren(el("p", { class: "sessions-empty" }, "Server unavailable."));
     leaderboard.setOffline();
     focusChart.setOffline();
   }

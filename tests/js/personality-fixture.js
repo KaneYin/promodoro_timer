@@ -23,3 +23,20 @@ export function rhythmFixture(key = "night_owl", period = "day") {
       duration_seconds: shares[i] * total_seconds, share: total_seconds ? shares[i] : 0 })),
   };
 }
+
+export function qualityFixture(trackedSessions = 2) {
+  if (!trackedSessions) {
+    return {
+      tracked_sessions: 0, legacy_sessions: 0, total_segments: 0, total_interruptions: 0,
+      tracked_focus_seconds: 0, avg_interruptions_per_session: null, avg_continuous_seconds: null,
+      longest_continuous_seconds: null,
+    };
+  }
+  return {
+    tracked_sessions: trackedSessions, legacy_sessions: 0, total_segments: trackedSessions + 1,
+    total_interruptions: 1, tracked_focus_seconds: trackedSessions * 1500,
+    avg_interruptions_per_session: 1 / trackedSessions,
+    avg_continuous_seconds: (trackedSessions * 1500) / (trackedSessions + 1),
+    longest_continuous_seconds: 1500,
+  };
+}

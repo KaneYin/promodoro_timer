@@ -1,31 +1,21 @@
 // Shared comparison chart: no current-user input, fixed colors by user id.
 // Active focus time is split across buckets, matching Focus rankings.
 import { getFocusStats, getFocusDates, ApiError } from "./api.js";
-import { el, formatDateOnly, formatDuration, todayInTimezone } from "./util.js";
+import { el, formatDateOnly, formatDuration, formatDurationExact, periodAnchor, todayInTimezone } from "./util.js";
 
 const COLORS = ["var(--chart-user-1)", "var(--chart-user-2)"];
 const SVG_NS = "http://www.w3.org/2000/svg";
 const WIDTH = 560, HEIGHT = 260, LEFT = 48, RIGHT = 12, TOP = 16, BOTTOM = 52;
 
 export const seriesColor = (userId) => COLORS[(userId - 1) % COLORS.length];
-
-export function durationLabel(seconds) {
-  const rest = seconds % 60;
-  return formatDuration(seconds) + (seconds >= 60 && rest ? ` ${rest}s` : "");
-}
+export const durationLabel = formatDurationExact;
+export { periodAnchor };
 
 export function chartScale(maxSeconds) {
   if (maxSeconds === 0) return { ceiling: 3600, step: 900 };
   const steps = [15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 21600, 43200, 86400];
   const step = steps.find((value) => value >= maxSeconds / 4) ?? Math.ceil(maxSeconds / 4 / 86400) * 86400;
   return { ceiling: Math.ceil(maxSeconds / step) * step, step };
-}
-
-export function periodAnchor(isoDate, period) {
-  const date = new Date(`${isoDate}T00:00:00Z`);
-  if (period === "month") date.setUTCDate(1);
-  if (period === "week") date.setUTCDate(date.getUTCDate() - (date.getUTCDay() + 6) % 7);
-  return date.toISOString().slice(0, 10);
 }
 
 function periodLabel(isoDate, period) {
